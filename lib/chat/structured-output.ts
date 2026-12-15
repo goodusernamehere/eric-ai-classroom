@@ -31,6 +31,8 @@ interface ParserState {
   lastPartialTextLength: number;
   /** Whether parsing is complete (closing `]` found) */
   isDone: boolean;
+  /** Raw text held back while a DeepSeek DSML tool-call block may still be arriving */
+  dsmlPending: string;
 }
 
 /**
@@ -43,6 +45,7 @@ export function createParserState(): ParserState {
     lastParsedItemCount: 0,
     lastPartialTextLength: 0,
     isDone: false,
+    dsmlPending: '',
   };
 }
 
@@ -193,8 +196,165 @@ function repairPendingTextArray(trailing: string): string | null {
   }
 }
 
+// ==================== DeepSeek DSML tool-call markup ====================
+//
+// With no OpenAI `tools` in the request, DeepSeek can still write its native
+// tool-call format into the text stream, e.g.
+//   <｜DSML｜function_calls><｜DSML｜invoke name="action">
+//   <｜DSML｜parameter name="name" string="true">wb_draw_shape</｜DSML｜parameter>
+//   ...</｜DSML｜invoke></｜DSML｜function_calls>
+// (with fullwidth or ASCII bars). That markup must never reach the chat
+// bubble; its invokes are recovered as the same actions as JSON items.
+
+const DSML_TAG = /<\/?[|｜]DSML[|｜]/;
+const DSML_PREFIXES = ['<|DSML|', '</|DSML|'];
+const DSML_CALLS_CLOSE = /<\/[|｜]DSML[|｜]function_calls\s*>/;
+const DSML_LAST_CLOSE = /<\/[|｜]DSML[|｜][A-Za-z_]+\s*>(?![\s\S]*<\/[|｜]DSML[|｜])/;
+const ACTION_META_KEYS = new Set(['name', 'tool_name', 'action_name', 'type', 'action_id']);
+
+function decodeDsmlValue(raw: string, isString: boolean): unknown {
+  const value = raw.trim();
+  if (isString && !/^[[{]/.test(value)) return raw;
+  try {
+    return JSON.parse(value);
+  } catch {
+    try {
+      return JSON.parse(jsonrepair(value));
+    } catch {
+      return raw;
+    }
+  }
+}
+
+function newActionId(): string {
+  return `action-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+/** Convert the invokes of one DSML block into classroom actions. */
+export function parseDsmlActions(markup: string): ParsedAction[] {
+  const text = markup.replace(/｜/g, '|');
+  const actions: ParsedAction[] = [];
+  // Split on invoke openers rather than matching closers: DeepSeek sometimes
+  // closes a parameter with `</|DSML|invoke>`.
+  const invokes = text.split(/<\|DSML\|invoke\s+name="/).slice(1);
+  for (const invoke of invokes) {
+    const invokeName = invoke.slice(0, invoke.indexOf('"'));
+    const args: Record<string, unknown> = {};
+    const paramPattern =
+      /<\|DSML\|parameter\s+name="([^"]*)"((?:\s+[\w-]+="[^"]*")*)\s*>([\s\S]*?)<\/\|DSML\|(?:parameter|invoke)\s*>/g;
+    for (let match = paramPattern.exec(invoke); match; match = paramPattern.exec(invoke)) {
+      const isString = /\bstring="true"/.test(match[2]);
+      args[match[1]] = decodeDsmlValue(match[3], isString);
+    }
+
+    let actionName: unknown = invokeName;
+    let params: unknown = args;
+    if (invokeName === 'action' || invokeName === 'actions') {
+      // The JSON action item `{type:"action",name,params}` written as a call.
+      actionName = args.name ?? args.tool_name ?? args.action_name;
+      params =
+        args.params ??
+        args.parameters ??
+        Object.fromEntries(Object.entries(args).filter(([key]) => !ACTION_META_KEYS.has(key)));
+    } else if (
+      Object.keys(args).length === 1 &&
+      args.params &&
+      typeof args.params === 'object' &&
+      !Array.isArray(args.params)
+    ) {
+      params = args.params;
+    }
+    if (typeof actionName !== 'string' || !actionName.trim()) continue;
+    actions.push({
+      actionId: typeof args.action_id === 'string' ? args.action_id : newActionId(),
+      actionName: actionName.trim(),
+      params: (params && typeof params === 'object' && !Array.isArray(params)
+        ? params
+        : {}) as Record<string, unknown>,
+    });
+  }
+  return actions;
+}
+
+/**
+ * Split DSML tool-call blocks out of streamed text. Text that may still be
+ * the start of a block is held in `state.dsmlPending` until it is complete
+ * (or, with `final`, until the stream ends).
+ */
+function extractDsml(
+  chunk: string,
+  state: ParserState,
+  final: boolean,
+): { text: string; actions: ParsedAction[] } {
+  let pending = state.dsmlPending + chunk;
+  let text = '';
+  const actions: ParsedAction[] = [];
+
+  for (;;) {
+    const start = pending.search(DSML_TAG);
+    if (start === -1) {
+      // Hold back a tail that could be the first characters of a DSML tag.
+      const lt = final ? -1 : pending.lastIndexOf('<');
+      const tail = lt === -1 ? '' : pending.slice(lt).replace(/｜/g, '|');
+      const hold = tail && DSML_PREFIXES.some((prefix) => prefix.startsWith(tail));
+      text += hold ? pending.slice(0, lt) : pending;
+      pending = hold ? pending.slice(lt) : '';
+      break;
+    }
+
+    text += pending.slice(0, start);
+    pending = pending.slice(start);
+    const close = DSML_CALLS_CLOSE.exec(pending);
+    let end: number;
+    if (close) {
+      end = close.index + close[0].length;
+    } else if (final) {
+      // Unterminated block at end of stream: the markup ends at its last
+      // closing tag; anything after it is ordinary speech.
+      const last = DSML_LAST_CLOSE.exec(pending);
+      end = last ? last.index + last[0].length : pending.length;
+    } else {
+      break;
+    }
+    const blockActions = parseDsmlActions(pending.slice(0, end));
+    actions.push(...blockActions);
+    log.warn(`Recovered ${blockActions.length} action(s) from DSML tool-call markup in text`);
+    pending = pending.slice(end);
+  }
+
+  state.dsmlPending = pending;
+  return { text, actions };
+}
+
+/** Remove DSML tool-call markup from text that bypassed the streaming parser. */
+export function stripDsmlMarkup(text: string): string {
+  if (!DSML_TAG.test(text)) return text;
+  return extractDsml(text, createParserState(), true).text;
+}
+
+function pushActions(result: ParseResult, actions: ParsedAction[]) {
+  for (const action of actions) {
+    result.actions.push(action);
+    result.ordered.push({ type: 'action', index: result.actions.length - 1 });
+  }
+}
+
 /** Stream text deltas and emit complete items in their original order. */
 export function parseStructuredChunk(chunk: string, state: ParserState): ParseResult {
+  const result: ParseResult = { textChunks: [], actions: [], isDone: false, ordered: [] };
+  const dsml = extractDsml(chunk, state, false);
+  if (state.isDone) {
+    pushActions(result, dsml.actions);
+    return result;
+  }
+  const jsonResult = parseJsonChunk(dsml.text, state);
+  // DSML blocks stand outside the JSON array, so their actions follow the
+  // items completed in the same chunk.
+  pushActions(jsonResult, dsml.actions);
+  return jsonResult;
+}
+
+function parseJsonChunk(chunk: string, state: ParserState): ParseResult {
   const result: ParseResult = { textChunks: [], actions: [], isDone: false, ordered: [] };
   if (state.isDone) return result;
 
@@ -213,9 +373,7 @@ export function parseStructuredChunk(chunk: string, state: ParserState): ParseRe
       pushText(result, item.content.slice(state.lastPartialTextLength));
     } else if (item?.type === 'action') {
       result.actions.push({
-        actionId:
-          (item.action_id as string) ||
-          `action-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        actionId: (item.action_id as string) || newActionId(),
         actionName: (item.name || item.tool_name) as string,
         params: (item.params || item.parameters || {}) as Record<string, unknown>,
       });
@@ -323,12 +481,17 @@ export function finalizeParser(state: ParserState): ParseResult {
     ordered: [],
   };
 
+  // Flush text held back for a possible DSML block, recovering its actions.
+  const dsml = extractDsml('', state, true);
   if (state.isDone) {
+    pushActions(result, dsml.actions);
     return result;
   }
+  state.buffer += dsml.text;
 
   const content = state.buffer.trim();
   if (!content) {
+    pushActions(result, dsml.actions);
     state.isDone = true;
     return result;
   }
@@ -363,13 +526,14 @@ export function finalizeParser(state: ParserState): ParseResult {
     // `{"type":"text",...` as visible speech.
     const repaired = repairPendingTextArray(scanArray(state.buffer).trailing);
     const finalChunk = repaired
-      ? parseStructuredChunk(repaired, { ...state, buffer: '', lastParsedItemCount: 0 })
-      : parseStructuredChunk('', state);
+      ? parseJsonChunk(repaired, { ...state, buffer: '', lastParsedItemCount: 0 })
+      : parseJsonChunk('', state);
     result.textChunks.push(...finalChunk.textChunks);
     result.actions.push(...finalChunk.actions);
     result.ordered.push(...finalChunk.ordered);
   }
 
+  pushActions(result, dsml.actions);
   state.isDone = true;
   return result;
 }

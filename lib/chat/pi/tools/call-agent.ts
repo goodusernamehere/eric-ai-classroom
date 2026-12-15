@@ -25,6 +25,7 @@ import {
   finalizeParser,
   looksLikeStructuredFragment,
   parseStructuredChunk,
+  stripDsmlMarkup,
   type ParseResult,
 } from '@/lib/chat/structured-output';
 import type { AgentConfig } from '@/lib/orchestration/registry/types';
@@ -1089,7 +1090,9 @@ export function buildCallAgentTool(opts: {
           const emittedText = text.trim();
           const fallbackText = sawStructuredOutput
             ? ''
-            : sanitizeVisibleSpeech(extractLastAssistantText(child.state.messages)).trim();
+            : sanitizeVisibleSpeech(
+                stripDsmlMarkup(extractLastAssistantText(child.state.messages)),
+              ).trim();
           // Only report genuine visible speech in the result. Two distinct sources need different trust levels:
           //   - `emittedText`: already streamed through processParseResult, where every
           //     chunk was structurally filtered (isLikelyRawStructuredFallback). It is
