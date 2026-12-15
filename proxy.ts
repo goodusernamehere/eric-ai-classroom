@@ -27,11 +27,33 @@ function next(request: NextRequest, identity: NavigationIdentity | undefined): N
   return response;
 }
 
+/**
+ * Files under `public/` that the browser loads with `<img>`. They must not
+ * enter this proxy: on the hosted build a matched path is handled by the
+ * server function, which does not serve the file, so the logo and avatars
+ * come back as a broken image. `logos/` was already excluded for that reason.
+ * The host still requires a signed-in viewer before any of these paths.
+ */
+function isPublicAsset(pathname: string): boolean {
+  return (
+    pathname.startsWith('/avatars/') ||
+    pathname.startsWith('/logos/') ||
+    pathname.startsWith('/guide-course/') ||
+    pathname === '/logo-horizontal.png' ||
+    pathname === '/openmaic-mark.png' ||
+    pathname === '/openmaic-share-logo.png' ||
+    pathname === '/favicon.ico'
+  );
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // This machine-only route verifies its own signed gateway request.
-  if (pathname === '/api/sandbox/preview/resolve') return NextResponse.next();
+  // Public images are served as static files; see isPublicAsset.
+  if (pathname === '/api/sandbox/preview/resolve' || isPublicAsset(pathname)) {
+    return NextResponse.next();
+  }
 
   // Every page and API requires the signed-in Grok Bot viewer. Health stays
   // open for probes and does not call a model or read a course. On a local
@@ -107,5 +129,9 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // The duplex machine route authenticates its signed descriptor itself. Proxy
   // forwarding buffers POST bodies and would deadlock a bidirectional stream.
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|logos/|api/sandbox/preview/tunnel$).*)'],
+  // Public images are listed too: a matched path is not served from `public/`
+  // on the hosted build (see isPublicAsset).
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|logos/|avatars/|guide-course/|logo-horizontal\\.png|openmaic-mark\\.png|openmaic-share-logo\\.png|api/sandbox/preview/tunnel$).*)',
+  ],
 };
