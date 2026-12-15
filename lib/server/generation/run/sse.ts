@@ -10,6 +10,8 @@
  * the last written frame left it) and resumes when the client drains it. One
  * owner may hold at most {@link maxRunStreamsPerOwner} streams per process.
  */
+import { randomBytes } from 'node:crypto';
+
 import {
   subscribeAgentEventWakeup,
   type AgentEventWakeupRoute,
@@ -71,6 +73,12 @@ export interface PolledStreamOptions {
    * or it is gone): the read stops there and resumes from the same place.
    */
   read: (write: (chunk: string) => boolean, phase: 'backlog' | 'live') => Promise<void>;
+  /**
+   * Send a few kilobytes of incompressible comment bytes with each heartbeat.
+   * A hosted proxy that buffers small writes holds `: ping` and closes the
+   * stream after about a minute with nothing forwarded to the browser.
+   */
+  padHeartbeat?: boolean;
   /** Runs once when the stream ends, however it ends. */
   onClose?: () => void;
   /** The request's signal: the stream ends when the client goes away. */
@@ -184,8 +192,10 @@ export function polledEventStream(options: PolledStreamOptions): ReadableStream<
           );
         };
 
+        const heartbeat = () =>
+          options.padHeartbeat ? `: ${randomBytes(3072).toString('base64')}\n\n` : ': ping\n\n';
         heartbeatTimer = setInterval(
-          () => write(': ping\n\n'),
+          () => write(heartbeat()),
           options.heartbeatIntervalMs ?? RUN_SSE_HEARTBEAT_INTERVAL_MS,
         );
         // Subscribe before the first read so a commit racing the backlog is

@@ -22,6 +22,11 @@ const nextConfig: NextConfig = {
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',
+      // Loaded with readFileSync from a path chosen at runtime, so the
+      // standalone tracer does not see them. Without these the published
+      // server has no DeepSeek slots.
+      'config/openmaic.deepseek.yml',
+      'config/openmaic.pending.yml',
       // Loaded through a runtime-only `import('undici')` (see the LLM
       // dispatcher in lib/ai/providers.ts and the Google proxy transport), so
       // the output tracer never sees it and standalone builds ship without it.

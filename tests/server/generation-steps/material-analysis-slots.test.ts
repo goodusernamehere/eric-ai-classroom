@@ -193,6 +193,32 @@ describe('material analysis from the slots', () => {
     );
   });
 
+  it('reads a text PDF locally and does not call the document slot parser', async () => {
+    const { PDFDocument, StandardFonts } = await import('pdf-lib');
+    const doc = await PDFDocument.create();
+    const page = doc.addPage();
+    page.drawText('Photosynthesis turns light into sugar.', {
+      x: 50,
+      y: 700,
+      size: 18,
+      font: await doc.embedFont(StandardFonts.Helvetica),
+    });
+    const buffer = Buffer.from(await doc.save());
+    await deploymentSlots({
+      providers: { mc: { preset: 'mineru-cloud', apiKey: 'slot-key' } },
+      slots: { document: 'mc' },
+    });
+    const result = await analyze({
+      fileName: 'notes.pdf',
+      fileSize: buffer.byteLength,
+      mimeType: 'application/pdf',
+      buffer,
+    });
+    expect(result.text).toContain('Photosynthesis');
+    expect(result.metadata?.parser).toBe('unpdf');
+    expect(mocks.parseWithMinerUCloud).not.toHaveBeenCalled();
+  });
+
   it('extracts PPTX locally in order with slide numbers, notes, table cells, and chart data', async () => {
     await deploymentSlots({});
     const result = await analyze(await presentation());

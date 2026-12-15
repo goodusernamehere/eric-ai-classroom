@@ -64,6 +64,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const stream = polledEventStream({
     wakeup: { kind: 'generation-run', runId: id },
     pollIntervalMs: RUN_EVENTS_POLL_INTERVAL_MS,
+    padHeartbeat: true,
     onClose: release,
     signal: req.signal,
     read: async (write) => {
