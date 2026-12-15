@@ -82,11 +82,12 @@ describe('docker-compose.yml', () => {
     expect(defaultOf(app.environment, 'DATABASE_URL')).toBeUndefined();
     // The same variable initializes the role and builds the default URL.
     expect(readEnvFile('docker-compose.defaults.env').DATABASE_URL).toBe(
-      'postgres://openmaic:${PERSISTENCE_POSTGRES_PASSWORD:-openmaic-dev}@postgres:5432/openmaic',
+      'postgres://openmaic:${PERSISTENCE_POSTGRES_PASSWORD}@postgres:5432/openmaic',
     );
     expect(postgres.environment).toContain(
-      'POSTGRES_PASSWORD=${PERSISTENCE_POSTGRES_PASSWORD:-openmaic-dev}',
+      'POSTGRES_PASSWORD=${PERSISTENCE_POSTGRES_PASSWORD:?Set PERSISTENCE_POSTGRES_PASSWORD}',
     );
+    expect(JSON.stringify(postgres.environment)).not.toContain('openmaic-dev');
   });
 
   it('has no build-time persistence switch: the app is always server-backed', () => {
@@ -209,7 +210,7 @@ describe('docker-compose.db.yml (`pnpm db:up`)', () => {
   it('matches the local DATABASE_URL documented in .env.example', () => {
     const example = readFileSync(path.join(root, '.env.example'), 'utf8');
     expect(example).toContain(
-      '# DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic',
+      '# DATABASE_URL=postgres://openmaic:replace-with-a-long-random-password@127.0.0.1:5432/openmaic',
     );
     expect(postgres.environment).toContain('POSTGRES_USER=openmaic');
     expect(postgres.environment).toContain('POSTGRES_DB=openmaic');

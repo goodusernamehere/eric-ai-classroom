@@ -116,7 +116,7 @@ OpenMAIC 把課程、對話紀錄、學習進度和產生的媒體儲存在 Post
 `docker compose up` 會在應用程式旁啟動 PostgreSQL 並為其設定 `DATABASE_URL`。本機開發時，`pnpm db:up` 以同一服務定義啟動一個獨立的開發資料庫（單獨的 Compose 專案與資料卷 `openmaic-dev-db`，本機所有檢出共用，不會影響該堆疊的資料庫），並發布到 `127.0.0.1`（連接埠 `OPENMAIC_DB_PORT`，預設 `5432`）；`pnpm db:down` 可將其停止。然後在 `.env.local` 中設定連線：
 
 ```bash
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
+DATABASE_URL=postgres://openmaic:<PERSISTENCE_POSTGRES_PASSWORD>@127.0.0.1:5432/openmaic
 ```
 
 持久化不再有單獨的憑證：每個請求都歸屬於所有者解析得出的所有者（預設是每個瀏覽器一個的匿名 cookie），執行時工作階段和媒體按該所有者分區。預設身分只隔離瀏覽器、並不驗證任何人，面向真實使用者的部署應註冊基於自有帳號體系的所有者驗證方法。早期版本使用的 `PERSISTENCE_DEV_TOKEN` / `NEXT_PUBLIC_PERSISTENCE_TOKEN` 已移除並被忽略；以舊的瀏覽器自行產生學習者 key 儲存的執行時工作階段將無法再存取。如果 `PERSISTENCE_DEV_TOKEN` 曾是唯一的存取門檻，請在升級前以 `ACCESS_CODE` 或閘道保護部署，或註冊所有者驗證方法。

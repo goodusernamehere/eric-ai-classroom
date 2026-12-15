@@ -2,7 +2,7 @@
  * Fresh-browser smoke test: a short topic becomes a classroom, and a ~6 MB
  * multi-page PDF is read in the browser (the POST is the text, not the file).
  *
- *   DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic \
+ *   DATABASE_URL=postgres://openmaic:<password>@127.0.0.1:5432/openmaic \
  *     node scripts/smoke-classroom.mjs
  *
  * Starts a local OpenAI-compatible stand-in for DeepSeek, then the app on
@@ -24,8 +24,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP_PORT = 3010;
 const MOCK_PORT = 4010;
 const BASE = `http://127.0.0.1:${APP_PORT}`;
-const DATABASE_URL =
-  process.env.DATABASE_URL ?? 'postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic';
+const DATABASE_URL = process.env.DATABASE_URL;
+if (!DATABASE_URL) {
+  console.error('Set DATABASE_URL to the local PostgreSQL connection string.');
+  process.exit(1);
+}
 
 function answerFor(messages) {
   const text = messages

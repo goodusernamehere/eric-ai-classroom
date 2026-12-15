@@ -5,7 +5,7 @@ import {
   warnIfDefaultDatabasePasswordIsPublished,
 } from '@/lib/server/database-password-warning';
 
-const DEFAULT_URL = 'postgres://openmaic:openmaic-dev@postgres:5432/openmaic';
+const DEFAULT_URL = 'postgres://openmaic:short@postgres:5432/openmaic';
 
 describe('warnIfDefaultDatabasePasswordIsPublished', () => {
   let warn: MockInstance<(...args: unknown[]) => void>;
@@ -29,11 +29,11 @@ describe('warnIfDefaultDatabasePasswordIsPublished', () => {
     vi.stubEnv('DATABASE_URL', databaseUrl);
     warnIfDefaultDatabasePasswordIsPublished();
     return warn.mock.calls.some((args: unknown[]) =>
-      args.join(' ').includes('development password'),
+      args.join(' ').includes('short password'),
     );
   }
 
-  it('warns when published beyond loopback with the Compose default password', () => {
+  it('warns when published beyond loopback with a short database password', () => {
     expect(run('0.0.0.0', DEFAULT_URL)).toBe(true);
     expect(run('192.168.1.20', DEFAULT_URL)).toBe(true);
   });
@@ -41,7 +41,9 @@ describe('warnIfDefaultDatabasePasswordIsPublished', () => {
   it('stays quiet on loopback, with no declared address, or with another password', () => {
     expect(run('127.0.0.1', DEFAULT_URL)).toBe(false);
     expect(run('', DEFAULT_URL)).toBe(false);
-    expect(run('0.0.0.0', 'postgres://openmaic:s3cret-long@postgres:5432/openmaic')).toBe(false);
+    expect(
+      run('0.0.0.0', 'postgres://openmaic:long-random-password@postgres:5432/openmaic'),
+    ).toBe(false);
     expect(run('0.0.0.0', '')).toBe(false);
     expect(run('0.0.0.0', 'not a url')).toBe(false);
   });

@@ -83,13 +83,13 @@ services:
     environment:
       - POSTGRES_DB=openmaic
       - POSTGRES_USER=openmaic
-      # Development default. It initializes the role only when the volume is
-      # empty; the default DATABASE_URL in docker-compose.defaults.env is built
-      # from the same variable, so use letters and digits only (or set an
-      # encoded DATABASE_URL in .env.local). Set PERSISTENCE_POSTGRES_PASSWORD before
-      # publishing the app beyond loopback; the app warns at startup if it is
-      # published elsewhere with this default.
-      - POSTGRES_PASSWORD=${PERSISTENCE_POSTGRES_PASSWORD:-openmaic-dev}
+      # Required. Compose reads it from the shell or a .env file next to this
+      # file, not from .env.local. It initializes the role only when the volume
+      # is empty. The DATABASE_URL in docker-compose.defaults.env is built from
+      # the same variable, so use letters and digits only (or set an encoded
+      # DATABASE_URL in .env.local). The app warns at startup if it is published
+      # beyond loopback with a short password.
+      - POSTGRES_PASSWORD=${PERSISTENCE_POSTGRES_PASSWORD:?Set PERSISTENCE_POSTGRES_PASSWORD}
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U openmaic -d openmaic']
       interval: 5s

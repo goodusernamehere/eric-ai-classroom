@@ -236,7 +236,7 @@ pnpm db:up
 Then uncomment the local `DATABASE_URL` line in `.env.local`. If you started the database with a different `OPENMAIC_DB_PORT`, use that same port in the URL:
 
 ```env
-DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic
+DATABASE_URL=postgres://openmaic:<PERSISTENCE_POSTGRES_PASSWORD>@127.0.0.1:5432/openmaic
 ```
 
 `pnpm db:up` starts a development PostgreSQL on `127.0.0.1:5432` (set `OPENMAIC_DB_PORT` for another port). It is its own Compose project, `openmaic-dev-db`, shared by every checkout on this machine, with its own container and volume, so it never touches the database of a `docker compose up` stack. `pnpm db:down` stops it and keeps the data. Any other PostgreSQL works too.
@@ -392,7 +392,7 @@ The workbench, a course-building surface entered from the home page, is off by d
 ```env
 NEXT_PUBLIC_WORKBENCH_ENABLED=true
 OPENMAIC_AGENT_RUNTIME_ENABLED=true
-DATABASE_URL=postgres://openmaic:openmaic-dev@postgres:5432/openmaic
+DATABASE_URL=postgres://openmaic:<PERSISTENCE_POSTGRES_PASSWORD>@postgres:5432/openmaic
 ```
 
 The agent runs on the `agent` slot, which follows the default chat model unless assigned and needs a model with tool calling:
