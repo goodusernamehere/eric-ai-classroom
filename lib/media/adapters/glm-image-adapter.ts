@@ -1,0 +1,112 @@
+/**
+ * GLM (Zhipu BigModel) Image Generation Adapter
+ *
+ * Zhipu exposes an OpenAI-compatible Images API:
+ * Endpoint: https://open.bigmodel.cn/api/paas/v4/images/generations
+ *
+ * The `size` is sent as given. Each model's size rules in the image catalog
+ * check it before this adapter is called.
+ */
+
+import type {
+  ImageGenerationConfig,
+  ImageGenerationOptions,
+  ImageGenerationResult,
+} from '../types';
+import { mediaFetchFor } from '../media-fetch';
+import { probeAuth } from '../probe-auth';
+import { assertNotRedirected } from '../redirect-guard';
+import { requireModel } from '../require-model';
+
+export const DEFAULT_GLM_IMAGE_MODEL = 'cogview-3-flash';
+export const DEFAULT_GLM_IMAGE_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
+
+function normalizeBaseUrl(baseUrl?: string): string {
+  return (baseUrl || DEFAULT_GLM_IMAGE_BASE_URL).replace(/\/$/, '');
+}
+
+/**
+ * CogView's `size`: the width x height the request was sized to (checked
+ * against the model's limits before the call), or the documented default
+ * 1024x1024 when it names none.
+ */
+export function resolveCogViewSize(options: ImageGenerationOptions): string {
+  return `${options.width || 1024}x${options.height || 1024}`;
+}
+
+export async function testGlmImageConnectivity(
+  config: ImageGenerationConfig,
+): Promise<{ success: boolean; message: string }> {
+  const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const fetchImpl = mediaFetchFor(config);
+  return probeAuth({
+    providerName: 'GLM Image',
+    request: () =>
+      fetchImpl(`${baseUrl}/images/generations`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: config.model || DEFAULT_GLM_IMAGE_MODEL,
+          prompt: '',
+          n: 1,
+        }),
+      }),
+  });
+}
+
+export async function generateWithGlmImage(
+  config: ImageGenerationConfig,
+  options: ImageGenerationOptions,
+): Promise<ImageGenerationResult> {
+  const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const model = requireModel(config.model, 'GLM Image');
+  const size = resolveCogViewSize(options);
+  const [width, height] = size.split('x').map(Number);
+
+  const response = await mediaFetchFor(config)(`${baseUrl}/images/generations`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      prompt: options.prompt,
+      n: 1,
+      size,
+    }),
+    ...(options.signal ? { signal: options.signal } : {}),
+  });
+
+  assertNotRedirected(response, 'GLM Image');
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => response.statusText);
+    throw new Error(`GLM image generation failed (${response.status}): ${text}`);
+  }
+
+  const data = (await response.json()) as {
+    data?: Array<{ url?: string; b64_json?: string }>;
+  };
+
+  const imageData = data.data?.[0];
+  if (!imageData?.url && !imageData?.b64_json) {
+    throw new Error('GLM returned empty image response');
+  }
+
+  const inline = imageData.b64_json;
+  const mimeType = inline ? (inline.startsWith('/9j/') ? 'image/jpeg' : 'image/png') : undefined;
+
+  return {
+    url: imageData.url ?? (inline ? `data:${mimeType};base64,${inline}` : undefined),
+    base64: inline,
+    mimeType,
+    width,
+    height,
+  };
+}

@@ -1,0 +1,10 @@
+# Used until DEEPSEEK_API_KEY is set. The server loads, and lesson generation
+# reports that no chat model is configured. config/openmaic.deepseek.yml
+# replaces this file as soon as the key is present.
+allowUserKeys: false
+
+slots:
+  image: null
+  video: null
+
+lock: [image, video]

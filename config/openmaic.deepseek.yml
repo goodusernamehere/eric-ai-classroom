@@ -1,0 +1,28 @@
+# DeepSeek for every capability its API covers. One key (DEEPSEEK_API_KEY)
+# serves chat, speech, speech recognition, document OCR, web search and web
+# fetch. `deepseek-flash` is DeepSeek-V4.1-Flash, the fast 1M-context model.
+# Thinking is off so a study lesson returns sooner and spends fewer output
+# tokens; Settings can turn it back on. Image and video are not on this API.
+providers:
+  deepseek:
+    preset: deepseek-token-plan
+    apiKey: ${DEEPSEEK_API_KEY}
+    models:
+      - deepseek-flash
+      - deepseek-v4-pro
+
+slots:
+  llm:
+    model: deepseek:deepseek-flash
+    thinking:
+      mode: disabled
+  tts: deepseek
+  asr: deepseek
+  document: deepseek
+  webSearch: deepseek
+  webFetch: deepseek
+  image: null
+  video: null
+
+allowUserKeys: false
+lock: [image, video]
