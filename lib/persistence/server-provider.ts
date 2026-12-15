@@ -18,6 +18,7 @@ import { resolveAssetPendingTtlMs } from '@/lib/persistence/asset-pending-ttl';
 import { resolveAssetQuotaBytes } from '@/lib/persistence/asset-quota';
 import { ensureLegacyClassroomImportSchema } from '@/lib/persistence/legacy-classroom-imports';
 import { ensureOwnerMaterialSchema } from '@/lib/persistence/owner-materials';
+import { directDatabaseUrl } from '@/lib/persistence/connection-string';
 import { fenceOwnerWrite } from '@/lib/persistence/owner-merges';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
 import { ensureWorkspaceModelConfigSchema } from '@/lib/persistence/workspace-model-config';
@@ -180,12 +181,16 @@ async function createServerPersistenceProvider(
  * pools for one database in one process, and every one of those callers would
  * be individually correct. Normalizing at the one seam they all go through
  * costs nothing and leaves no spelling that can split them.
+ *
+ * When the host also sets `DATABASE_URL_UNPOOLED`, a caller that passed the
+ * pooled `DATABASE_URL` is pointed at the direct session instead (see
+ * `directDatabaseUrl`).
  */
 export function getServerPersistenceProvider(
   connectionString: string,
   poolFactory: PersistencePoolFactory = defaultPersistencePool,
 ): Promise<ServerPersistenceProvider> {
-  const key = connectionString.trim();
+  const key = directDatabaseUrl(connectionString);
   if (providerState.providerPromise && providerState.connectionString === key) {
     return providerState.providerPromise;
   }

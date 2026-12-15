@@ -198,6 +198,28 @@ export async function POST(req: NextRequest) {
 
   if (!isServerPersistenceConfigured()) return new Response('Not found', { status: 404 });
 
+  // Take the bytes before owner resolution and schema bootstrap. Those open
+  // the database, and on a cold start that can take long enough that the
+  // browser, still waiting for the server to read, sits at a few percent and
+  // then fails. Header checks that refuse the upload never start the read.
+  const earlyName = materialFilename(req);
+  const earlyMime = resolveWorkbenchMaterialMime({
+    mimeType: (req.headers.get('content-type') ?? '').split(';', 1)[0],
+    fileName: earlyName,
+  });
+  const earlyLimit = MEDIA_MIME_SET.has(earlyMime)
+    ? MATERIAL_MEDIA_UPLOAD_LIMIT
+    : MATERIAL_DOCUMENT_UPLOAD_LIMIT;
+  const earlyDeclared = Number(req.headers.get('content-length') ?? 0);
+  const bodyPromise =
+    isWorkbenchMaterialMime(earlyMime) &&
+    earlyName &&
+    req.body &&
+    !(Number.isFinite(earlyDeclared) && earlyDeclared > earlyLimit)
+      ? readMeteredBody(req, earlyLimit)
+      : null;
+  if (bodyPromise) void bodyPromise.catch(() => undefined);
+
   return withRequestOwner(req, async ({ ownerId }, responseHeaders) => {
     try {
       phase = 'validate_request';
@@ -328,7 +350,7 @@ export async function POST(req: NextRequest) {
       // the streamed size (an unmeasured stream cannot bypass the cap).
       let bytes: Buffer;
       try {
-        bytes = await readMeteredBody(req, uploadLimit);
+        bytes = await (bodyPromise ?? readMeteredBody(req, uploadLimit));
         receivedBytes = bytes.byteLength;
       } catch (error) {
         if (error instanceof MaterialPayloadTooLarge) {

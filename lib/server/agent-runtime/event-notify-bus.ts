@@ -18,6 +18,7 @@
 import { Client, type Notification } from 'pg';
 
 import { createLogger } from '@/lib/logger';
+import { directDatabaseUrl } from '@/lib/persistence/connection-string';
 
 /** The minimal query surface a transaction handle must expose for pg_notify. */
 export interface NotifyQueryable {
@@ -250,7 +251,7 @@ function disconnected(client: Client, generation: number, error?: unknown) {
 }
 
 async function connect(generation: number): Promise<void> {
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = directDatabaseUrl(process.env.DATABASE_URL ?? '');
   if (!connectionString) {
     throw new Error('DATABASE_URL environment variable is required for agent event LISTEN');
   }

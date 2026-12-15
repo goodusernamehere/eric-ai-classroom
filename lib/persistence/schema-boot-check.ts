@@ -19,6 +19,7 @@
 import { verifySchemaMigrations } from '@openmaic/storage/pg-migrations';
 import { Pool } from 'pg';
 
+import { directDatabaseUrl } from '@/lib/persistence/connection-string';
 import { APP_SCHEMA_STORES } from '@/lib/persistence/schema-stores';
 
 /** Recognized by name, so a refusal thrown by another copy of the storage package counts. */
@@ -77,7 +78,7 @@ export async function startSchemaBootCheck(
   connectionString: string,
   poolFactory: SchemaCheckPoolFactory = (value) => new Pool({ connectionString: value, max: 1 }),
 ): Promise<void> {
-  const pool = poolFactory(connectionString.trim());
+  const pool = poolFactory(directDatabaseUrl(connectionString));
   // An idle connection that drops is reported here, not thrown at the process.
   pool.on('error', (error) => {
     console.error('[persistence] Schema check connection failed', error);

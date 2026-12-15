@@ -39,6 +39,7 @@ import {
 import { Pool } from 'pg';
 
 import { resolveAssetCollectionGraceMs } from '@/lib/persistence/asset-collection-grace';
+import { directDatabaseUrl } from '@/lib/persistence/connection-string';
 import { resolveConfiguredAssetByteStore } from '@/lib/persistence/asset-byte-store';
 import { assetReferencePrincipalsForOwner } from '@/lib/persistence/owner-assets';
 import { withSchemaBootstrapLock } from '@/lib/persistence/schema-bootstrap-lock';
@@ -115,7 +116,7 @@ export function startAssetCollectorSchedule(
   // No database, no collector. DATABASE_URL is what makes server persistence
   // real; without it every asset lives in the browser and nothing here has
   // anything to reclaim.
-  const connectionString = process.env.DATABASE_URL?.trim();
+  const connectionString = directDatabaseUrl(process.env.DATABASE_URL ?? '');
   if (!connectionString) return undefined;
   if (!collectionEnabled()) return undefined;
 
