@@ -45,4 +45,12 @@ describe('Legacy Pi chat flag build check', () => {
 
     expect(config.output).toBe('standalone');
   });
+
+  it('leaves standalone off when Vercel is building', async () => {
+    vi.stubEnv('VERCEL', '1');
+    vi.resetModules();
+    const { default: config } = await import('@/next.config');
+
+    expect(config(PHASE_PRODUCTION_BUILD).output).toBeUndefined();
+  });
 });

@@ -4,7 +4,11 @@ import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 const nextConfig: NextConfig = {
   // Keep Next dev from creating or rewriting repository agent instructions.
   agentRules: false,
-  output: 'standalone',
+  // Standalone is the Docker server (`node .next/standalone/server.js`).
+  // Vercel sets VERCEL and injects an adapter. On Next.js 16.3 that adapter
+  // skips `.next/next-server.js.nft.json`, then the build fails opening it.
+  // Leave standalone on for every build that is not Vercel.
+  output: process.env.VERCEL ? undefined : 'standalone',
   // The browser's OAuth callback carries a single-use code and state in its query.
   logging: { incomingRequests: { ignore: [/^\/auth\/callback(?:[/?]|$)/] } },
   env: {
