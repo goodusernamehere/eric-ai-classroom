@@ -91,11 +91,18 @@ let sharedStore: MaterialByteStore | null = null;
 
 export function getMaterialByteStore(): MaterialByteStore {
   if (!sharedStore) {
-    // The published host drops its disk on restart. Keep uploads in Postgres.
+    // The published host drops its disk on restart, so uploads live in
+    // Postgres (`hosted_material_objects`). registerNode sets
+    // OPENMAIC_MATERIAL_BYTES in the server process. A Next dev route worker
+    // is a different process and never sees that assignment; an unset value
+    // used to pick data/materials, so a text upload was stored on disk while
+    // extraction read Postgres and reported the object missing. Explicit
+    // `local` still selects the disk store. Anything else, including unset,
+    // is the Postgres path a PDF upload uses on this host.
     sharedStore =
-      process.env.OPENMAIC_MATERIAL_BYTES === 'postgres'
-        ? new PostgresMaterialByteStore()
-        : new LocalMaterialByteStore();
+      process.env.OPENMAIC_MATERIAL_BYTES === 'local'
+        ? new LocalMaterialByteStore()
+        : new PostgresMaterialByteStore();
   }
   return sharedStore;
 }
