@@ -2248,3 +2248,88 @@ describe('Pi call_agent JSON action output', () => {
     expect(r1.details.skipped).toBeFalsy();
   });
 });
+
+describe('Pi call_agent DeepSeek DSML recovery', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    mocks.buildAgent.mockReset();
+    mocks.childPrompts.length = 0;
+  });
+
+  it('draws a titration curve from DSML markup split across chunks without showing it', async () => {
+    const param = (name: string, value: string, isString = false) =>
+      `<｜DSML｜parameter name="${name}" string="${isString}">${value}</｜DSML｜parameter>\n`;
+    const chartParams = JSON.stringify({
+      chartType: 'line',
+      x: 60,
+      y: 80,
+      width: 600,
+      height: 360,
+      data: {
+        labels: ['0', '10', '20', '24', '25', '26', '30', '40'],
+        legends: ['pH'],
+        series: [[1.0, 1.4, 2.0, 3.0, 7.0, 11.0, 12.0, 12.5]],
+      },
+    });
+    const stream =
+      'A titration curve shows pH as base is added. ' +
+      '<｜DSML｜function_calls>\n' +
+      '<｜DSML｜invoke name="action">\n' +
+      param('name', 'wb_open', true) +
+      param('params', '{}') +
+      '</｜DSML｜invoke>\n' +
+      '<｜DSML｜invoke name="action">\n' +
+      param('name', 'wb_draw_chart', true) +
+      param('params', chartParams) +
+      '</｜DSML｜invoke>\n' +
+      '</｜DSML｜function_calls>' +
+      ' Notice the steep jump at the equivalence point.';
+    const chunks: string[] = [];
+    for (let index = 0; index < stream.length; index += 9)
+      chunks.push(stream.slice(index, index + 9));
+    mockChildWithChunks(chunks);
+
+    const { buildCallAgentTool } = await import('@/lib/chat/pi/tools/call-agent');
+    const events: StatelessEvent[] = [];
+    const tool = buildCallAgentTool({
+      ...baseToolOpts(events),
+      body: makeBody({ whiteboardOpen: false }),
+      agentConfigs: [slideTeacher],
+    });
+    await tool.execute('call-1', {
+      agentId: slideTeacher.id,
+      instruction: 'Draw a titration curve.',
+    });
+
+    const actions = events.filter((event) => event.type === 'action');
+    expect(actions.map((event) => event.data.actionName)).toEqual(['wb_open', 'wb_draw_chart']);
+    expect(actions[1].data.params).toMatchObject({ chartType: 'line' });
+    const visibleSpeech = events
+      .filter((event) => event.type === 'text_delta')
+      .map((event) => event.data.content)
+      .join('');
+    expect(visibleSpeech).not.toMatch(/DSML|function_calls|invoke|<｜|<\|/);
+    expect(visibleSpeech).toContain('titration curve');
+    expect(visibleSpeech).toContain('equivalence point');
+  });
+
+  it('does not show DSML through the raw-message fallback', async () => {
+    const markup =
+      '<|DSML|function_calls> <|DSML|invoke name="action"> <|DSML|parameter name="name" ' +
+      'string="true">wb_draw_shape</|DSML|parameter> <|DSML|invoke name="action"> ' +
+      '<|DSML|parameter name="name" string="true">wb_draw_shape</|DSML|invoke> </|DSML|function_calls>';
+    mockChildWithChunks([markup]);
+
+    const { buildCallAgentTool } = await import('@/lib/chat/pi/tools/call-agent');
+    const events: StatelessEvent[] = [];
+    const tool = buildCallAgentTool({ ...baseToolOpts(events), agentConfigs: [slideTeacher] });
+    await tool.execute('call-1', { agentId: slideTeacher.id, instruction: 'Draw it.' });
+
+    const visibleSpeech = events
+      .filter((event) => event.type === 'text_delta')
+      .map((event) => event.data.content)
+      .join('');
+    expect(visibleSpeech).not.toContain('DSML');
+    expect(visibleSpeech).not.toContain('wb_draw_shape');
+  });
+});
