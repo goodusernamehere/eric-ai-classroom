@@ -1,6 +1,6 @@
 /**
- * Fresh-browser smoke test: a short topic becomes a classroom, and a small
- * PDF is parsed on the home page.
+ * Fresh-browser smoke test: a short topic becomes a classroom, and a ~6 MB
+ * multi-page PDF is read in the browser (the POST is the text, not the file).
  *
  *   DATABASE_URL=postgres://openmaic:openmaic-dev@127.0.0.1:5432/openmaic \
  *     node scripts/smoke-classroom.mjs
@@ -9,6 +9,7 @@
  * port 3010 with that stand-in as the chat provider. No saved browser
  * settings. Needs Google Chrome and PostgreSQL.
  */
+import { randomBytes } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { mkdtemp, writeFile } from 'node:fs/promises';
@@ -202,15 +203,30 @@ lock: [image, video]
   try {
     await waitFor(`${BASE}/api/health`, 180_000);
     const pdf = await PDFDocument.create();
-    const pagePdf = pdf.addPage();
-    pagePdf.drawText('Photosynthesis turns light into sugar.', {
-      x: 50,
-      y: 700,
-      size: 18,
-      font: await pdf.embedFont(StandardFonts.Helvetica),
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    for (let pageNumber = 1; pageNumber <= 8; pageNumber += 1) {
+      const slide = pdf.addPage();
+      slide.drawText(`Photosynthesis turns light into sugar. Page ${pageNumber}.`, {
+        x: 48,
+        y: 700,
+        size: 16,
+        font,
+      });
+    }
+    // Random bytes stay large after PDF compression. Eight text pages plus
+    // this attachment is the multi-megabyte file the hosted proxy stalls on.
+    await pdf.attach(randomBytes(6 * 1024 * 1024), 'figures.bin', {
+      mimeType: 'application/octet-stream',
+      description: 'embedded figures',
+      creationDate: new Date(),
+      modificationDate: new Date(),
     });
-    const pdfPath = path.join(dir, 'notes.pdf');
-    await writeFile(pdfPath, await pdf.save());
+    const pdfBytes = await pdf.save();
+    if (pdfBytes.byteLength < 5.5 * 1024 * 1024) {
+      throw new Error(`expected a ~6MB PDF, got ${pdfBytes.byteLength} bytes`);
+    }
+    const pdfPath = path.join(dir, 'slides.pdf');
+    await writeFile(pdfPath, pdfBytes);
 
     browser = await chromium.launch({
       executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
@@ -225,11 +241,25 @@ lock: [image, video]
     const stored = await page.evaluate(() => Object.keys(localStorage));
     if (stored.length) throw new Error(`expected an empty localStorage, found ${stored.join(',')}`);
 
+    let postedBytes = 0;
+    let postedType = '';
+    page.on('response', async (response) => {
+      const request = response.request();
+      if (request.method() !== 'POST' || !response.url().includes('/api/materials')) return;
+      if (response.status() !== 201) return;
+      postedType = request.headers()['content-type'] ?? '';
+      try {
+        const body = await response.json();
+        if (typeof body.bytes === 'number') postedBytes = body.bytes;
+      } catch {
+        postedBytes = 0;
+      }
+    });
     await page.getByTestId('course-material-button').click();
     await page.locator('input[type="file"][multiple]').setInputFiles(pdfPath);
     const chip = page.getByTestId('course-material-chip');
-    await chip.waitFor({ timeout: 15_000 });
-    const deadline = Date.now() + 30_000;
+    await chip.waitFor({ timeout: 20_000 });
+    const deadline = Date.now() + 60_000;
     let status = await chip.getAttribute('data-status');
     while (status !== 'ready' && Date.now() < deadline) {
       if (status === 'failed') {
@@ -239,6 +269,16 @@ lock: [image, video]
       status = await chip.getAttribute('data-status');
     }
     if (status !== 'ready') throw new Error(`PDF stayed ${status}: ${await chip.innerText()}`);
+    const postDeadline = Date.now() + 5_000;
+    while (postedBytes === 0 && Date.now() < postDeadline) await page.waitForTimeout(100);
+    if (postedType !== 'text/plain') {
+      throw new Error(`PDF was posted as ${postedType || '(no content-type)'}, not text/plain`);
+    }
+    if (postedBytes === 0 || postedBytes > 512 * 1024) {
+      throw new Error(
+        `PDF POST was ${postedBytes} bytes; a ${pdfBytes.byteLength} byte file must not go through the proxy`,
+      );
+    }
 
     await page.locator('textarea').fill('How a leaf makes sugar');
     await page.getByRole('button', { name: /enter classroom/i }).click();
@@ -261,7 +301,9 @@ lock: [image, video]
         `classroom was not created (state=${snapshot?.state} step=${snapshot?.step} error=${JSON.stringify(snapshot?.error)})\nmodel calls:\n${calls.join('\n')}`,
       );
     }
-    console.log(`ok run=${runId} stage=${snapshot.stageId} pdf=ready calls=${calls.length}`);
+    console.log(
+      `ok run=${runId} stage=${snapshot.stageId} pdf=${pdfBytes.byteLength} posted=${postedBytes} calls=${calls.length}`,
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     console.error('--- model calls ---');

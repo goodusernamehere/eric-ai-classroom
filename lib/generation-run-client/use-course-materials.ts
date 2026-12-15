@@ -23,6 +23,12 @@ import { MAX_VISION_IMAGES } from '@/lib/constants/generation';
 import type { SelectedCourseMaterial } from '@/lib/types/generation';
 
 import {
+  extractPdfText,
+  pdfTextFile,
+  PDF_TEXT_READ_PROGRESS,
+} from '@/lib/document/browser-pdf-text';
+
+import {
   fetchMaterialPolicy,
   formatBytes,
   fetchOwnerMaterial,
@@ -73,6 +79,37 @@ const KEEPALIVE_MS = 10 * 60 * 1000;
 function kindOfFile(file: File): 'document' | 'media' {
   const mime = materialMime(file);
   return mime.startsWith('audio/') || mime.startsWith('video/') ? 'media' : 'document';
+}
+
+function isPdfFile(file: File): boolean {
+  return materialMime(file) === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+}
+
+/**
+ * At or above this size the PDF is read in the browser. Smaller files still
+ * go up as themselves (the server's parser, including its images). A hosted
+ * proxy stops reading `POST /api/materials` after a short window, which is
+ * already past by the time a file is a few hundred kilobytes.
+ */
+const CLIENT_PDF_BYTES = 256 * 1024;
+
+/**
+ * The body to POST. A PDF is read here first: the hosted proxy buffers
+ * `POST /api/materials` and stalls a multi-megabyte body after a few percent.
+ * The request then carries the text layer (`text/plain`, same file name).
+ */
+async function uploadBody(
+  file: File,
+  signal: AbortSignal,
+  onRead: (ratio: number) => void,
+): Promise<File> {
+  if (!isPdfFile(file) || file.size < CLIENT_PDF_BYTES) return file;
+  const { text } = await extractPdfText(new Uint8Array(await file.arrayBuffer()), (done, total) => {
+    if (signal.aborted) return;
+    onRead(Math.min(PDF_TEXT_READ_PROGRESS, (done / Math.max(total, 1)) * PDF_TEXT_READ_PROGRESS));
+  });
+  if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+  return pdfTextFile(file, text);
 }
 
 function uploadFailure(error: unknown): CourseMaterialMessage {
@@ -240,11 +277,21 @@ export function useCourseMaterials(locale: string): CourseMaterials {
       if (!file) continue;
       const abort = new AbortController();
       uploads.current.set(id, abort);
-      void uploadMaterial(file, {
-        locale,
-        signal: abort.signal,
-        onProgress: (sent) => update(id, (entry) => ({ ...entry, progress: sent })),
-      })
+      const pdf = isPdfFile(file);
+      void uploadBody(file, abort.signal, (ratio) =>
+        update(id, (entry) => ({ ...entry, progress: ratio })),
+      )
+        .then((body) =>
+          uploadMaterial(body, {
+            locale,
+            signal: abort.signal,
+            onProgress: (sent) =>
+              update(id, (entry) => ({
+                ...entry,
+                progress: pdf ? PDF_TEXT_READ_PROGRESS + sent * (1 - PDF_TEXT_READ_PROGRESS) : sent,
+              })),
+          }),
+        )
         .then((view) => {
           if (abort.signal.aborted || !files.current.has(id)) {
             // Removed while its answer was on the way.

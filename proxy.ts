@@ -129,9 +129,12 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // The duplex machine route authenticates its signed descriptor itself. Proxy
   // forwarding buffers POST bodies and would deadlock a bidirectional stream.
-  // Public images are listed too: a matched path is not served from `public/`
-  // on the hosted build (see isPublicAsset).
+  // Material uploads are excluded for the same reason: the proxy copies the
+  // body before the route reads it, and the hosted gateway then stops after a
+  // small window, so a multi-megabyte PDF sits at a few percent. The upload
+  // route still checks the viewer. Public images are listed too: a matched
+  // path is not served from `public/` on the hosted build (see isPublicAsset).
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|logos/|avatars/|guide-course/|logo-horizontal\\.png|openmaic-mark\\.png|openmaic-share-logo\\.png|api/sandbox/preview/tunnel$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|logos/|avatars/|guide-course/|logo-horizontal\\.png|openmaic-mark\\.png|openmaic-share-logo\\.png|api/materials(?:/|$)|api/sandbox/preview/tunnel$).*)',
   ],
 };

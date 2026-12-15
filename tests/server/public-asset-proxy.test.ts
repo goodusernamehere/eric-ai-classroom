@@ -30,6 +30,19 @@ describe('public images skip the proxy', () => {
     );
   });
 
+  it('does not buffer material uploads in the proxy', () => {
+    expect(
+      matchesProxy('/api/materials', new NextRequest('http://localhost/api/materials'), {}),
+    ).toBe(false);
+    expect(
+      matchesProxy(
+        '/api/materials/mat_1',
+        new NextRequest('http://localhost/api/materials/mat_1'),
+        {},
+      ),
+    ).toBe(false);
+  });
+
   it('serves the logo without a signed-in viewer header', async () => {
     vi.stubEnv('CURSOR_APP_ID', 'app_test');
 
