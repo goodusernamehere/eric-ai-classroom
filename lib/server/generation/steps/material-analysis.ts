@@ -396,6 +396,28 @@ export async function analyzeMaterial(
       }
       slotConfig = { ...slotConfig, baseUrl: checked.baseUrl };
     }
+    // A text PDF is read locally. The document slot's cloud parser (DeepSeek
+    // OCR on this deployment) is only asked when the file has no text layer,
+    // so a normal PDF does not wait on that API or fail when it refuses.
+    const localPdf =
+      mimeType === 'application/pdf' && provider.id !== 'unpdf'
+        ? getDocumentExtractorProvider('unpdf')
+        : undefined;
+    if (localPdf) {
+      try {
+        const local = await extraction(localPdf, extractorConfigFor('unpdf', services));
+        if (local.text.trim()) {
+          trace.resolvedProviderId = 'unpdf';
+          return local;
+        }
+      } catch (error) {
+        ctx.log.warn(
+          `Local PDF parse failed; trying ${provider.id}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
     return extraction(provider, slotConfig);
   }
 

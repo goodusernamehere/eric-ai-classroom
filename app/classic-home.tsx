@@ -61,6 +61,7 @@ import { useTheme } from '@/lib/hooks/use-theme';
 import { useRestorePresetAgentChoice } from '@/lib/hooks/use-restore-preset-agent-choice';
 import {
   courseGenerationUsable,
+  modelCapabilities,
   requireModelCapabilities,
 } from '@/lib/model-settings/capabilities';
 import {
@@ -616,9 +617,26 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
     // delete them under the run.
     const materialIds = courseMaterials.handOff();
     try {
-      // Nothing is started from settings that could not be read.
-      const capabilities = await requireModelCapabilities();
-      if (!capabilities) throw new Error(t('generation.modelSettingsUnavailable'));
+      // The server resolves every model from the deployment. A fresh browser
+      // has no saved settings; a read that fails or does not return (the
+      // hosted proxy drops a quiet request after about a minute) must not
+      // block the run. Voice is omitted when the view never arrives.
+      const capabilities = await new Promise<Awaited<ReturnType<typeof requireModelCapabilities>>>(
+        (resolve) => {
+          const timer = setTimeout(() => resolve(null), 8_000);
+          void requireModelCapabilities().then(
+            (value) => {
+              clearTimeout(timer);
+              resolve(value);
+            },
+            () => {
+              clearTimeout(timer);
+              resolve(null);
+            },
+          );
+        },
+      );
+      const generationCapabilities = capabilities ?? modelCapabilities(null);
       // Nor from a material that went meanwhile: its chip shows it removed.
       if (materialIds.length > 0 && !(await courseMaterials.verify())) {
         throw new Error(t('toolbar.materialUnavailable'));
@@ -628,7 +646,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
         materialIds,
         interactive: form.vocationalTestMode ? true : form.interactiveMode,
         taskEngine: form.vocationalTestMode,
-        capabilities,
+        capabilities: generationCapabilities,
       });
       router.push(`/generation-preview?run=${encodeURIComponent(run.id)}`);
     } catch (err) {

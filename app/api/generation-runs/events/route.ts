@@ -54,6 +54,7 @@ export async function GET(req: NextRequest) {
   const stream = polledEventStream({
     wakeup: { kind: 'generation-run-owner', ownerId },
     pollIntervalMs: OWNER_RUN_EVENTS_POLL_INTERVAL_MS,
+    padHeartbeat: true,
     onClose: release,
     signal: req.signal,
     read: async (write) => {
