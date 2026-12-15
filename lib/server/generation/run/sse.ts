@@ -241,5 +241,8 @@ export function sseHeaders(headers: Headers): Headers {
   headers.set('Content-Type', 'text/event-stream; charset=utf-8');
   headers.set('Cache-Control', 'no-cache, no-transform');
   headers.set('Connection', 'keep-alive');
+  // A buffering proxy holds a short `: ping` and can drop the stream. The
+  // same header the other event streams set asks it not to buffer.
+  headers.set('X-Accel-Buffering', 'no');
   return headers;
 }
