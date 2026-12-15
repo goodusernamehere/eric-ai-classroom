@@ -1,5 +1,8 @@
 import type { Queryable } from '@openmaic/storage/document/pg';
-import { withSessionAdvisoryLock } from '@openmaic/storage/pg-migrations';
+import {
+  SCHEMA_MIGRATION_LOCK_KEY,
+  withSessionAdvisoryLock,
+} from '@openmaic/storage/pg-migrations';
 import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
 
 /**
@@ -7,8 +10,15 @@ import type { ConnectableQueryable } from '@openmaic/storage/server/reference';
  * Any fixed value works; it only has to be the same in every instance of this
  * application and distinct from the keys the storage package's test suites
  * take.
+ *
+ * The previous key (71_310_523) was taken through the hosted transaction
+ * pooler. Those locks stayed on idle pooled sessions. This key is new so a
+ * start does not wait out the host's request limit for a lock nothing will
+ * release. `releaseIdleAdvisoryLocks` also drops idle holders of the old key
+ * and of the migration lock, when the database role is allowed to.
  */
-export const SCHEMA_BOOTSTRAP_LOCK_KEY = 71_310_523;
+export const SCHEMA_BOOTSTRAP_LOCK_KEY = 71_310_527;
+const PREVIOUS_SCHEMA_BOOTSTRAP_LOCK_KEY = 71_310_523;
 
 /**
  * Run a schema bootstrap with every other instance's bootstrap held off.
@@ -43,6 +53,7 @@ export async function withSchemaBootstrapLock<T>(
 ): Promise<T> {
   const client = await pool.connect();
   try {
+    await releaseIdleAdvisoryLocks(client);
     // Bounded: a holder that never finishes fails this start with an error
     // naming the lock (SchemaLockTimeoutError) instead of hanging it. A failed
     // unlock after a failed body is logged; the body's error is the one thrown.
@@ -57,5 +68,51 @@ export async function withSchemaBootstrapLock<T>(
     );
   } finally {
     client.release();
+  }
+}
+
+type LockSession = Parameters<typeof withSessionAdvisoryLock>[0];
+
+/** Keys a pooled session may still be holding from before the direct connection. */
+const STUCK_ADVISORY_KEYS = [
+  SCHEMA_BOOTSTRAP_LOCK_KEY,
+  PREVIOUS_SCHEMA_BOOTSTRAP_LOCK_KEY,
+  SCHEMA_MIGRATION_LOCK_KEY,
+];
+
+/**
+ * End idle sessions that still hold one of these advisory locks. A transaction
+ * pooler keeps the session after the query that took the lock, so the next
+ * start would wait until the host killed the request. Runs only when the host
+ * publishes a direct connection (`DATABASE_URL_UNPOOLED`); a local database
+ * and the contract tests are left alone. A role that cannot signal backends
+ * is ignored and the lock wait proceeds as before.
+ *
+ * Only sessions idle for a while are ended. A live bootstrap holds the same
+ * lock and is briefly `idle` between statements; those gaps are far shorter
+ * than this, so a second instance starting beside it does not kill it.
+ */
+async function releaseIdleAdvisoryLocks(session: LockSession): Promise<void> {
+  if (!process.env.DATABASE_URL_UNPOOLED?.trim()) return;
+  for (const key of STUCK_ADVISORY_KEYS) {
+    const high = Math.trunc(key / 0x1_0000_0000);
+    const low = key - high * 0x1_0000_0000;
+    try {
+      await session.query(
+        `SELECT pg_terminate_backend(a.pid)
+         FROM pg_locks l
+         JOIN pg_stat_activity a ON a.pid = l.pid
+         WHERE l.locktype = 'advisory'
+           AND l.classid = $1::int
+           AND l.objid = $2::int
+           AND l.granted
+           AND a.pid <> pg_backend_pid()
+           AND a.state = 'idle'
+           AND a.state_change < now() - interval '15 seconds'`,
+        [high, low],
+      );
+    } catch (error) {
+      console.error('[persistence] could not clear a stuck schema lock', error);
+    }
   }
 }

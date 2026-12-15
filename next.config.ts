@@ -22,6 +22,11 @@ const nextConfig: NextConfig = {
       'skills/openmaic/**',
       'skills/agent-runtime/**',
       'skills/classroom/**',
+      // Read at runtime from disk (`config/openmaic.deepseek.yml`). The reads
+      // are marked ignored for the bundler, so the tracer would otherwise
+      // leave them out and the hosted function would have no model config.
+      'config/openmaic.deepseek.yml',
+      'config/openmaic.pending.yml',
       // Loaded through a runtime-only `import('undici')` (see the LLM
       // dispatcher in lib/ai/providers.ts and the Google proxy transport), so
       // the output tracer never sees it and standalone builds ship without it.

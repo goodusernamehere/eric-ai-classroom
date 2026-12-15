@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { HomeLibrary } from '@/components/home/home-library';
 import { useMobileLayout } from '@/lib/adaptive/adaptive-provider';
+import { bundledPublicImage, homeLogoSrc } from '@/lib/brand/bundled-public-images';
 import { installPageScrollBoundary } from '@/lib/adaptive/page-scroll-boundary';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { useI18n } from '@/lib/hooks/use-i18n';
@@ -865,7 +866,7 @@ export function ClassicHomePage({ maxDocumentBytes }: { maxDocumentBytes: number
         {/* ── Logo ── */}
         <div className="home-brand relative">
           <img
-            src="/logo-horizontal.png"
+            src={homeLogoSrc}
             alt="OpenMAIC"
             className={cn(
               'h-12 md:h-16 mb-2 -ml-2 md:-ml-3',
@@ -1726,7 +1727,7 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
         >
           <div className="shrink-0 relative">
             <div className="size-8 rounded-full overflow-hidden ring-[1.5px] ring-border/30 group-hover:ring-violet-400/60 dark:group-hover:ring-violet-400/40 transition-all duration-300">
-              <img src={avatar} alt="" className="size-full object-cover" />
+              <img src={bundledPublicImage(avatar)} alt="" className="size-full object-cover" />
             </div>
             <div className="absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full bg-white dark:bg-slate-800 border border-border/40 flex items-center justify-center opacity-60 group-hover:opacity-100 transition-opacity">
               <Pencil className="size-[7px] text-muted-foreground/70" />
@@ -1779,7 +1780,11 @@ function GreetingBar({ reserveSpace = false }: { reserveSpace?: boolean }) {
                   }}
                 >
                   <div className="size-8 rounded-full overflow-hidden ring-[1.5px] ring-violet-300/70 dark:ring-violet-500/40 transition-all duration-300">
-                    <img src={avatar} alt="" className="size-full object-cover" />
+                    <img
+                      src={bundledPublicImage(avatar)}
+                      alt=""
+                      className="size-full object-cover"
+                    />
                   </div>
                   <motion.div
                     initial={{ scale: 0 }}

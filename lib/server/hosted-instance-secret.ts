@@ -13,13 +13,15 @@ import { randomBytes } from 'node:crypto';
 
 import { Client } from 'pg';
 
+import { directDatabaseUrl } from '@/lib/persistence/connection-string';
+
 const SECRET_PATTERN = /^[A-Za-z0-9+/]{43}=$/;
 
 export async function ensureHostedInstanceSecret(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   if (env.OPENMAIC_SECRET_KEY?.trim()) return;
-  const url = env.DATABASE_URL?.trim();
+  const url = directDatabaseUrl(env.DATABASE_URL ?? '', env);
   if (!url) return;
   const client = new Client({ connectionString: url });
   try {

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { bundledPublicImage } from '@/lib/brand/bundled-public-images';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/lib/hooks/use-i18n';
 import { useSettingsStore } from '@/lib/store/settings';
@@ -715,7 +716,7 @@ export function AgentBar() {
       {teacherAgent && (
         <div className="size-8 rounded-full overflow-hidden ring-2 ring-blue-400/40 dark:ring-blue-500/30 shrink-0">
           <img
-            src={teacherAgent.avatar}
+            src={bundledPublicImage(teacherAgent.avatar)}
             alt={getAgentName(teacherAgent)}
             className="size-full object-cover"
           />
@@ -728,7 +729,7 @@ export function AgentBar() {
             {agents.find((a) => a.role === 'assistant') && (
               <div className="size-6 rounded-full overflow-hidden ring-[1.5px] ring-background">
                 <img
-                  src={agents.find((a) => a.role === 'assistant')!.avatar}
+                  src={bundledPublicImage(agents.find((a) => a.role === 'assistant')!.avatar)}
                   alt=""
                   className="size-full object-cover"
                 />
@@ -747,7 +748,7 @@ export function AgentBar() {
                   className="size-6 rounded-full overflow-hidden ring-[1.5px] ring-background"
                 >
                   <img
-                    src={agent.avatar}
+                    src={bundledPublicImage(agent.avatar)}
                     alt={getAgentName(agent)}
                     className="size-full object-cover"
                   />
@@ -794,7 +795,11 @@ export function AgentBar() {
           className="size-7 rounded-full overflow-hidden shrink-0 ring-1 ring-border/40"
           style={{ boxShadow: isSelected ? `0 0 0 2px ${agent.color}30` : undefined }}
         >
-          <img src={agent.avatar} alt={getAgentName(agent)} className="size-full object-cover" />
+          <img
+            src={bundledPublicImage(agent.avatar)}
+            alt={getAgentName(agent)}
+            className="size-full object-cover"
+          />
         </div>
         <span className="text-[13px] font-medium truncate min-w-0 flex-1">
           {getAgentName(agent)}
@@ -859,7 +864,7 @@ export function AgentBar() {
                     style={{ boxShadow: `0 0 0 2px ${teacherAgent.color}30` }}
                   >
                     <img
-                      src={teacherAgent.avatar}
+                      src={bundledPublicImage(teacherAgent.avatar)}
                       alt={getAgentName(teacherAgent)}
                       className="size-full object-cover"
                     />
